@@ -20,6 +20,10 @@
   p { color: #a9a59c; margin: 14px 0 0; }
   a { color: #ece9e2; }
   .off .dot { background: #5a5d63; animation: none; }
+  button { margin-top: 18px; height: 36px; padding: 0 14px; border-radius: 6px; border: 1px solid #33373d; background: #1b1e22;
+           color: #ece9e2; font: inherit; font-weight: 600; cursor: pointer; }
+  button:hover { border-color: #42464d; }
+  button[hidden] { display: none; }
   .mono { font-family: ui-monospace, "JetBrains Mono", Consolas, monospace; font-size: 12px; color: #6f7279; margin-top: 18px; }
 </style>
 </head>
@@ -27,28 +31,45 @@
 <div class="card" id="card">
   <div class="brand"><span class="dot"></span>Tallycut</div>
   <p id="msg">Opening the studio…</p>
+  <button id="retry" type="button" hidden>Try again</button>
   <div class="mono" id="sub">ON AIR CHECK</div>
 </div>
 <script>
 // The studio runs on the owner's PC; site.json holds its current address and is updated automatically.
-(async () => {
-  const msg = document.getElementById("msg"), sub = document.getElementById("sub");
+// /api/ping answers with a CORS header, so a Cloudflare error page (site down, tunnel up) counts as offline.
+const card = document.getElementById("card"), msg = document.getElementById("msg"),
+      sub = document.getElementById("sub"), retry = document.getElementById("retry");
+let timer = null, left = 0;
+
+async function check() {
+  clearInterval(timer);
+  retry.hidden = true;
+  sub.textContent = "ON AIR CHECK";
   try {
     const cfg = await (await fetch("/site.json?t=" + Date.now(), { cache: "no-store" })).json();
     const base = (cfg.url || "").replace(/\/$/, "");
     if (!base) throw new Error("no address");
+    const ctrl = new AbortController(); setTimeout(() => ctrl.abort(), 8000);
+    const r = await fetch(base + "/api/ping?t=" + Date.now(), { signal: ctrl.signal, cache: "no-store" });
+    if (!r.ok) throw new Error("down");
     // keep the path and query (e.g. /signup?invite=CODE) when forwarding
     const path = location.pathname === "/404.html" ? "/" : location.pathname;
-    const target = base + path + location.search + location.hash;
-    const ctrl = new AbortController(); setTimeout(() => ctrl.abort(), 6000);
-    await fetch(base + "/api/meta", { mode: "no-cors", signal: ctrl.signal });
-    location.replace(target);
+    location.replace(base + path + location.search + location.hash);
   } catch (e) {
-    document.getElementById("card").classList.add("off");
-    msg.textContent = "The studio is offline right now. It's usually back within a few minutes; try again soon.";
-    sub.textContent = "OFF AIR";
+    card.classList.add("off");
+    msg.textContent = "The studio is off air right now. This page keeps checking and opens it as soon as it's back.";
+    retry.hidden = false;
+    left = 20;
+    sub.textContent = "OFF AIR · CHECKING AGAIN IN " + left + "S";
+    timer = setInterval(() => {
+      left -= 1;
+      if (left <= 0) return check();
+      sub.textContent = "OFF AIR · CHECKING AGAIN IN " + left + "S";
+    }, 1000);
   }
-})();
+}
+retry.addEventListener("click", check);
+check();
 </script>
 </body>
 </html>
